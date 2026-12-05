@@ -792,7 +792,7 @@ jobs:
           ### 🔧 刷写须知（本构建线的固定流程）
           1. **刷写前务必先备份当前 boot**（本构建线强制要求）：用管理器或 KernelFlasher 备份当前槽位 boot 分区并保存到手机之外。
           2. 刷写方式：管理器内置「刷入 AnyKernel 包」功能，或 [HorizonKernelFlasher](https://github.com/libxzr/HorizonKernelFlasher/releases)；只刷当前槽位 boot，刷后不自动重启。
-          3. 管理器刷写时如出现「KPM 选择」，选「跟随内核」；其余高级选项保持关闭。
+          3. 刷写界面选择 zip 后直接「下一步」；高级选项保持默认（勿开启「不要安装 ksud」）。KPM 已随包内置（顶层 kpn.zip），无任何额外选择
           4. 本内核与 ColorOS 17（6.6.118）配套；ColorOS 16 时代（6.6.89）或国际版 SKU 的内核包与国行 17 系统不匹配，勿混刷。
           5. 刷后若模块被批量禁用，属救援机制正常行为；请**逐个分批重新启用**模块，并检查 `/data/adb/service.d/` 下脚本权限（救援会改成 644，需 `chmod +x` 恢复自启）。
           6. KernelSU 新版管理器需配合元模块（如 hybrid mount、meta overlayfs、mountify 等）才能正常挂载涉及系统的模块。

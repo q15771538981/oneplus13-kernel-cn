@@ -57,7 +57,7 @@ gh workflow run fastbuild_6.6.118_cn.yml -R sunnycfan/oneplus13-kernel-cn \
 
 1. **刷前必备份**：备份当前槽位 boot 并上传异地校验（本线强制要求，云端标记 ≤6h）
 2. 刷写：管理器内置「刷入 AnyKernel 包」或 HorizonKernelFlasher；只刷当前槽位，刷后不自动重启
-3. 管理器出现「KPM 选择」时选「跟随内核」，其余高级选项关闭
+3. 刷写界面选择 zip 后直接「下一步」；高级选项保持默认（勿开启「不要安装 ksud」）。KPM 已随包内置（顶层 kpn.zip），无任何额外选择
 4. 刷后：确认开机、root/zygisk/KP-N 正常后，模块**逐个分批重新启用**；检查 `/data/adb/service.d/` 脚本权限（救援机制会改成 644，需 `chmod +x` 恢复自启）
 
 ## 本机实测记录
