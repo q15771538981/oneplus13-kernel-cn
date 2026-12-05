@@ -77,8 +77,8 @@ jobs:
         run: |
           cd ws
           RELEASE=$(cat common/out/include/config/kernel.release)
-          echo "实际内核版本串：$RELEASE"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "::notice title=编译出的内核版本串::$RELEASE"
           git clone --depth=1 https://github.com/sunnycfan/AnyKernel3
           cp common/out/arch/arm64/boot/Image AnyKernel3/Image
           cd AnyKernel3
@@ -88,7 +88,7 @@ jobs:
           ls -lh "../$ZIPNAME"
           echo "zipname=$ZIPNAME" >> "$GITHUB_OUTPUT"
 
-      - name: 生成公开下载链接
+      - name: 上传公开下载并输出链接
         run: |
           cd ws
           ZIP="${{ steps.pack.outputs.zipname }}"
@@ -96,30 +96,25 @@ jobs:
           for host in catbox litterbox zeroxzero; do
             case $host in
               catbox)
-                URL=$(curl -sS --max-time 180 -F "reqtype=fileupload" -F "fileToUpload=@$ZIP" https://catbox.moe/user/api.php || true)
+                URL=$(curl -sS --max-time 240 -F "reqtype=fileupload" -F "fileToUpload=@$ZIP" https://catbox.moe/user/api.php || true)
                 ;;
               litterbox)
-                URL=$(curl -sS --max-time 180 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$ZIP" https://litterbox.catbox.moe/resources/internals/api.php || true)
+                URL=$(curl -sS --max-time 240 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$ZIP" https://litterbox.catbox.moe/resources/internals/api.php || true)
                 ;;
               zeroxzero)
-                URL=$(curl -sS --max-time 180 -F "file=@$ZIP" https://0x0.st || true)
+                URL=$(curl -sS --max-time 240 -F "file=@$ZIP" https://0x0.st || true)
                 ;;
             esac
-            if echo "$URL" | grep -qE '^https?://'; then
-              echo "上传成功（$host）：$URL"
+            URL=$(echo "$URL" | tr -d '\r' | grep -oE 'https?://[^ ]+' | head -n 1 || true)
+            if [ -n "$URL" ]; then
+              echo "::notice title=下载地址（$host）::$URL"
               break
             fi
-            URL=""
+            echo "$host 上传失败"
           done
-          {
-            echo "## 下载链接"
-            echo ""
-            echo "文件名：$ZIP"
-            echo ""
-            echo "实际内核版本串：${{ steps.pack.outputs.release }}"
-            echo ""
-            echo "**下载：$URL**"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$URL" ]; then
+            echo "::warning title=公开上传全部失败::请登录 GitHub 在本次 run 的 Artifacts 里下载 $ZIP"
+          fi
 
       - name: 上传刷机包工件
         uses: actions/upload-artifact@v4
