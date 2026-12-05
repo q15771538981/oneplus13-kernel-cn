@@ -1,0 +1,29 @@
+name: 写入权限探测
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'token-test/**'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 尝试提交一个文件
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p dist
+          date -u > dist/probe.txt
+          git add dist/probe.txt
+          git commit -m "probe: token write test" || true
+          if git push; then
+            echo "::notice title=TOKEN::WRITE_OK"
+          else
+            echo "::warning title=TOKEN::WRITE_DENIED"
+          fi
