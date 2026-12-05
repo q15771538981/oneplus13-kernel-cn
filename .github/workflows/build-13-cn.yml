@@ -17,6 +17,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: 安装编译依赖
         run: |
@@ -50,24 +52,19 @@ jobs:
           echo "CONFIG_HEADERS_INSTALL=n" >> common/arch/arm64/configs/gki_defconfig
           sed -i 's/check_defconfig//' common/build.config.gki || true
 
-      - name: 集成 BakaSU（失败则自动跳过，不影响编译）
+      - name: 集成 BakaSU
         run: |
           cd ws
-          if curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main; then
-            echo "BakaSU 集成成功"
-            echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
-            echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%@BakaSU"' >> common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_TMPFS_XATTR=y" >> common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_TMPFS_POSIX_ACL=y" >> common/arch/arm64/configs/gki_defconfig
-          else
-            echo "BakaSU 集成失败，本次为纯净内核"
-          fi
+          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main
+          echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
+          echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%@BakaSU"' >> common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_TMPFS_XATTR=y" >> common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_TMPFS_POSIX_ACL=y" >> common/arch/arm64/configs/gki_defconfig
 
       - name: 编译内核
         run: |
           cd ws
           export PATH="$PWD/clang18/bin:$PWD/build-tools/bin:$PATH"
-          clang --version | head -n 1
           make -C common -j"$(nproc)" LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig
           make -C common -j"$(nproc)" LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
           cat common/out/include/config/kernel.release
@@ -88,33 +85,18 @@ jobs:
           ls -lh "../$ZIPNAME"
           echo "zipname=$ZIPNAME" >> "$GITHUB_OUTPUT"
 
-      - name: 上传公开下载并输出链接
+      - name: 发布到 Release（公开免登录下载）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd ws
           ZIP="${{ steps.pack.outputs.zipname }}"
-          URL=""
-          for host in catbox litterbox zeroxzero; do
-            case $host in
-              catbox)
-                URL=$(curl -sS --max-time 240 -F "reqtype=fileupload" -F "fileToUpload=@$ZIP" https://catbox.moe/user/api.php || true)
-                ;;
-              litterbox)
-                URL=$(curl -sS --max-time 240 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$ZIP" https://litterbox.catbox.moe/resources/internals/api.php || true)
-                ;;
-              zeroxzero)
-                URL=$(curl -sS --max-time 240 -F "file=@$ZIP" https://0x0.st || true)
-                ;;
-            esac
-            URL=$(echo "$URL" | tr -d '\r' | grep -oE 'https?://[^ ]+' | head -n 1 || true)
-            if [ -n "$URL" ]; then
-              echo "::notice title=下载地址（$host）::$URL"
-              break
-            fi
-            echo "$host 上传失败"
-          done
-          if [ -z "$URL" ]; then
-            echo "::warning title=公开上传全部失败::请登录 GitHub 在本次 run 的 Artifacts 里下载 $ZIP"
-          fi
+          TAG="kernel-13-$(date +%Y%m%d-%H%M)"
+          gh release create "$TAG" "$ZIP" \
+            -R "$GITHUB_REPOSITORY" \
+            -t "一加13 内核 ${{ steps.pack.outputs.release }}" \
+            -n "目标版本串：${{ steps.pack.outputs.release}}%0A%0A内置 BakaSU（KernelSU）、susfs 未用、适用 ColorOS 17 国行 PJZ110。刷前先备份 boot，只刷 boot 分区。"
+          echo "::notice title=公开下载::https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
       - name: 上传刷机包工件
         uses: actions/upload-artifact@v4
