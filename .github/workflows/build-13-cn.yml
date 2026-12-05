@@ -1,0 +1,101 @@
+name: 一加13 国行内核（版本串对齐版）
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'kernel-ci/**'
+  workflow_dispatch:
+
+env:
+  TZ: Asia/Shanghai
+  KERNEL_NAME: 'android15-8-gb1422e39c313-abogki552867473-4k'
+  SRC_URL: 'https://github.com/sunnycfan/android_kernel_common_oneplus_sm8750/archive/refs/heads/oneplus/sm8750_b_16.0.0_oneplus_13.zip'
+  CLANG_URL: 'https://github.com/sunnycfan/sm8750-toolchain/releases/download/LLVM-Clang18-r510928/clang-r510928.zip'
+  TOOLS_URL: 'https://github.com/sunnycfan/sm8750-toolchain/releases/download/LLVM-Clang18-r510928/build-tools.zip'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 安装编译依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils bison flex build-essential libssl-dev libelf-dev bc zip unzip wget python3 git aria2
+          df -h
+
+      - name: 下载内核源码与 LLVM-Clang18 工具链
+        run: |
+          mkdir -p ws
+          cd ws
+          wget -q "$SRC_URL" -O common.zip
+          unzip -q common.zip
+          mv android_kernel_common_oneplus_sm8750-oneplus-sm8750_b_16.0.0_oneplus_13 common
+          wget -q "$CLANG_URL" -O clang.zip
+          mkdir -p clang18
+          unzip -q clang.zip -d clang18
+          wget -q "$TOOLS_URL" -O tools.zip
+          unzip -q tools.zip
+          ls
+
+      - name: 对齐内核版本串
+        run: |
+          cd ws
+          rm -f common/android/abi_gki_protected_exports_* || true
+          sed -i 's/ -dirty//g' common/scripts/setlocalversion
+          sed -i '$i res=$(echo "$res" | sed "s/-dirty//g")' common/scripts/setlocalversion
+          sed -i "\$s|echo \"\$res\"|echo \"-$KERNEL_NAME\"|" common/scripts/setlocalversion
+          sed -i 's/${scm_version}//' common/scripts/setlocalversion
+          sed -i "s/-4k/-$KERNEL_NAME/g" common/arch/arm64/configs/gki_defconfig || true
+          echo "CONFIG_LOCALVERSION_AUTO=n" >> common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HEADERS_INSTALL=n" >> common/arch/arm64/configs/gki_defconfig
+          sed -i 's/check_defconfig//' common/build.config.gki || true
+          echo "==== setlocalversion 尾部 ===="
+          tail -n 8 common/scripts/setlocalversion
+          echo "==== gki_defconfig 中的版本相关行 ===="
+          grep -n "LOCALVERSION" common/arch/arm64/configs/gki_defconfig || true
+
+      - name: 集成 BakaSU（失败则自动跳过，不影响编译）
+        run: |
+          cd ws
+          if curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main; then
+            echo "BakaSU 集成成功"
+            echo "CONFIG_KSU=y" >> common/arch/arm64/configs/gki_defconfig
+            echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%@BakaSU"' >> common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_TMPFS_XATTR=y" >> common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_TMPFS_POSIX_ACL=y" >> common/arch/arm64/configs/gki_defconfig
+          else
+            echo "BakaSU 集成失败，本次将编无内置 KSU 的纯净内核"
+          fi
+
+      - name: 编译内核
+        run: |
+          cd ws
+          export PATH="$PWD/clang18/bin:$PWD/build-tools/bin:$PATH"
+          clang --version | head -n 1
+          make -C common -j"$(nproc)" LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig
+          make -C common -j"$(nproc)" LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
+          echo "==== 实际内核版本串 ===="
+          cat common/out/include/config/kernel.release
+          ls -lh common/out/arch/arm64/boot/Image
+
+      - name: 打包 AnyKernel3
+        run: |
+          cd ws
+          git clone --depth=1 https://github.com/sunnycfan/AnyKernel3
+          cp common/out/arch/arm64/boot/Image AnyKernel3/Image
+          cd AnyKernel3
+          rm -rf .git
+          zip -r "../AnyKernel3_6.6_${KERNEL_NAME}.zip" ./*
+          ls -lh ../*.zip
+
+      - name: 上传刷机包
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyKernel3-6.6-13-cn
+          path: ws/AnyKernel3_*.zip
+
+      - name: 输出编译结果
+        run: |
+          cat ws/common/out/include/config/kernel.release
