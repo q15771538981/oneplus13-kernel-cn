@@ -1,0 +1,75 @@
+name: 一键对齐版本号并触发构建
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  TARGET_FILE: .github/workflows/fastbuild_6.6.118_cn.yml
+  OLD_NAME: 'android15-8-g29d86c5fc9dd-abogki428889875-4k'
+  NEW_NAME: 'android15-8-gb1422e39c313-abogki552867473-4k'
+
+jobs:
+  patch-and-run:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 替换内核版本号
+        run: |
+          set -e
+          if [ ! -f "$TARGET_FILE" ]; then
+            echo "找不到目标工作流文件：$TARGET_FILE"
+            ls -R .github/workflows || true
+            exit 1
+          fi
+          echo "修改前："
+          grep -n "KERNEL_NAME" "$TARGET_FILE" || true
+          sed -i "s|$OLD_NAME|$NEW_NAME|g" "$TARGET_FILE"
+          echo "修改后："
+          grep -n "KERNEL_NAME" "$TARGET_FILE" || true
+          if ! grep -q "$NEW_NAME" "$TARGET_FILE"; then
+            echo "替换失败，未找到目标版本串"
+            exit 1
+          fi
+
+      - name: 提交修改
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "版本号已经是目标值，无需提交"
+          else
+            git add "$TARGET_FILE"
+            git commit -m "chore: 内核版本串对齐 6.6.118-android15-8-gb1422e39c313-abogki552867473-4k"
+            git push
+            echo "已提交并推送"
+          fi
+
+      - name: 触发正式构建
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run fastbuild_6.6.118_cn.yml \
+            -R "${{ github.repository }}" \
+            -f ksu_type=bakasu \
+            -f susfs_enable=true \
+            -f kpm_enable=true \
+            -f lz4_enable=true \
+            -f lz4kd_enable=false \
+            -f bbr_enable=false \
+            -f droidspaces_enable=extend \
+            -f better_net=true \
+            -f adios_enable=true \
+            -f rekernel_enable=true \
+            -f baseband_guard=true \
+            -f ccache_update=false \
+            -f ccache_debug=false
+          sleep 5
+          gh run list -R "${{ github.repository }}" --limit 3
